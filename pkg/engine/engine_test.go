@@ -201,7 +201,7 @@ func TestEngine_LimitedQueryPlansContributeTimeRanges(t *testing.T) {
 			defer q.Close()
 
 			catalog := physical.NewMetastoreCatalog(e.metastoreSectionsResolver(ctx, q, log.NewNopLogger(), false))
-			physicalPlan, _, err := e.buildPhysicalPlan(context.Background(), q, params, catalog, logicalPlan)
+			physicalPlan, err := e.buildPhysicalPlan(context.Background(), q, params, catalog, logicalPlan)
 			require.NoError(t, err)
 
 			// Verify the plan contains a TopK node
