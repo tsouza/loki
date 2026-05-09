@@ -6,20 +6,20 @@ import (
 	"time"
 
 	"github.com/go-kit/log"
+	"github.com/grafana/dskit/user"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/grafana/loki/v3/pkg/dataobj/metastore"
-	"github.com/grafana/loki/v3/pkg/logproto"
-	"github.com/grafana/loki/v3/pkg/logql/syntax"
-
 	"github.com/grafana/loki/v3/pkg/engine/internal/executor"
 	"github.com/grafana/loki/v3/pkg/engine/internal/planner/logical"
 	"github.com/grafana/loki/v3/pkg/engine/internal/planner/physical"
 	"github.com/grafana/loki/v3/pkg/engine/internal/scheduler"
 	"github.com/grafana/loki/v3/pkg/engine/internal/scheduler/wire"
 	"github.com/grafana/loki/v3/pkg/engine/internal/util/dag"
+	"github.com/grafana/loki/v3/pkg/logproto"
 	"github.com/grafana/loki/v3/pkg/logql"
+	"github.com/grafana/loki/v3/pkg/logql/syntax"
 )
 
 type fakeLimits struct {
@@ -87,7 +87,7 @@ func minimalPlan() *physical.Plan {
 }
 
 func TestEngine_AdmissionLanes(t *testing.T) {
-	const tenant = "test-tenant"
+	const tenantID = "test-tenant"
 	const parallelism = 42
 
 	limits := &fakeLimits{
@@ -115,7 +115,13 @@ func TestEngine_AdmissionLanes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newTestEngine(t, limits)
-			wf, _, err := e.buildWorkflow(context.Background(), tenant, log.NewNopLogger(), minimalPlan(), tt.useAdmissionLanes, false)
+
+			ctx := user.InjectOrgID(t.Context(), tenantID)
+			q, ctx, err := e.newQuery(ctx, log.NewNopLogger(), "test", false)
+			require.NoError(t, err)
+			defer q.Close()
+
+			wf, err := q.Prepare(ctx, minimalPlan(), tt.useAdmissionLanes)
 			require.NoError(t, err)
 			defer wf.Close()
 
@@ -153,7 +159,7 @@ func TestEngine_IsMetricQuery(t *testing.T) {
 }
 
 func TestEngine_LimitedQueryPlansContributeTimeRanges(t *testing.T) {
-	const tenant = "test-tenant"
+	const tenantID = "test-tenant"
 	const parallelism = 42
 
 	limits := &fakeLimits{
@@ -189,7 +195,13 @@ func TestEngine_LimitedQueryPlansContributeTimeRanges(t *testing.T) {
 
 			e := newTestEngine(t, limits)
 
-			physicalPlan, _, err := e.buildPhysicalPlan(context.Background(), tenant, log.NewNopLogger(), params, logicalPlan, false)
+			ctx := user.InjectOrgID(t.Context(), tenantID)
+			q, ctx, err := e.newQuery(ctx, log.NewNopLogger(), "test", false)
+			require.NoError(t, err)
+			defer q.Close()
+
+			catalog := physical.NewMetastoreCatalog(e.metastoreSectionsResolver(ctx, q, log.NewNopLogger(), false))
+			physicalPlan, _, err := e.buildPhysicalPlan(context.Background(), q, params, catalog, logicalPlan)
 			require.NoError(t, err)
 
 			// Verify the plan contains a TopK node
@@ -199,7 +211,7 @@ func TestEngine_LimitedQueryPlansContributeTimeRanges(t *testing.T) {
 			}
 
 			// Build a workflow to generate the batching pipelines
-			wf, _, err := e.buildWorkflow(context.Background(), tenant, log.NewNopLogger(), physicalPlan, false, false)
+			wf, err := q.Prepare(ctx, physicalPlan, false)
 			require.NoError(t, err)
 			defer wf.Close()
 
