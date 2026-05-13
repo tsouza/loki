@@ -165,13 +165,16 @@ func (q *query) RecordError(ctx context.Context, err error) {
 	span.RecordError(err)
 	span.SetStatus(codes.Error, err.Error())
 
+	failureType := "fail"
 	switch {
 	case errors.Is(err, context.Canceled):
-		q.failureType = "canceled"
+		failureType = "canceled"
 	case errors.Is(err, context.DeadlineExceeded):
-		q.failureType = "timeout"
-	default:
-		q.failureType = "fail"
+		failureType = "timeout"
+	}
+
+	if q.failureType == "" || q.failureType == "fail" || failureType != "fail" {
+		q.failureType = failureType
 	}
 	q.failed = true
 }
@@ -185,6 +188,7 @@ func (q *query) Close() {
 	}
 
 	q.finishTime = time.Now()
+	q.rootRegion.End()
 	q.capture.End()
 
 	status := "success"

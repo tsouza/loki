@@ -1,7 +1,10 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/go-kit/log"
 	"github.com/grafana/dskit/user"
@@ -46,6 +49,36 @@ func minimalPlan() *physical.Plan {
 	var g dag.Graph[physical.Node]
 	g.Add(&physical.DataObjScan{})
 	return physical.FromGraph(g)
+}
+
+func TestQuery_RecordErrorDoesNotDowngradeSpecificFailureType(t *testing.T) {
+	e := newTestEngine(t, logql.NoLimits)
+
+	ctx := user.InjectOrgID(t.Context(), "test-tenant")
+	q, ctx, err := e.newQuery(ctx, log.NewNopLogger(), "test", false)
+	require.NoError(t, err)
+	defer q.Close()
+
+	q.RecordError(ctx, context.DeadlineExceeded)
+	q.RecordError(ctx, errors.New("failed to create logical plan"))
+
+	require.True(t, q.failed)
+	require.Equal(t, "timeout", q.failureType)
+}
+
+func TestQuery_CloseEndsRootRegion(t *testing.T) {
+	e := newTestEngine(t, logql.NoLimits)
+
+	ctx := user.InjectOrgID(t.Context(), "test-tenant")
+	q, _, err := e.newQuery(ctx, log.NewNopLogger(), "test", false)
+	require.NoError(t, err)
+
+	q.Close()
+	q.rootRegion.Record(statLogicalPlanDuration.Observe(int64(time.Second)))
+
+	value, ok := q.capture.Value(statLogicalPlanDuration).Int64()
+	require.False(t, ok)
+	require.Zero(t, value)
 }
 
 func TestEngine_AdmissionLanes(t *testing.T) {
