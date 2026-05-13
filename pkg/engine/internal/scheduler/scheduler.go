@@ -505,10 +505,9 @@ func (s *Scheduler) workerLoop(ctx context.Context, worker *workerConn) {
 
 		level.Debug(s.logger).Log("msg", "assigning task", "id", assignment.msg.Task.ULID, "conn", worker.RemoteAddr())
 
-		// TryAssign holds the task's mut for the duration of the send so a
+		// TryAssign records the assignment timestamp before sending so a
 		// fast-responding worker can't race with the post-assignment
-		// bookkeeping in finalizeAssignment. On success it also records the
-		// assignment timestamp on the task before releasing mut.
+		// bookkeeping in finalizeAssignment.
 		err := assignment.t.TryAssign(func() error {
 			// TODO(rfratto): allow assignment timeout to be configurable.
 			sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)

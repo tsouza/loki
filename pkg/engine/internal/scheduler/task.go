@@ -26,7 +26,7 @@ type task struct {
 	mut         sync.RWMutex
 	status      workflow.TaskStatus
 	queueTime   time.Time // Time when task was enqueued.
-	assignTime  time.Time // Time when task was assigned to a worker.
+	assignTime  time.Time // Time when task assignment started.
 	interrupted bool      // Cancellation requested but not yet confirmed.
 
 	// capture holds individual task information from any source:
@@ -90,9 +90,8 @@ func (t *task) Interrupted() bool {
 	return t.interrupted
 }
 
-// AssignTime returns the time at which [task.TryAssign] successfully sent
-// the task's assignment to a worker, or the zero time if no successful send
-// has occurred.
+// AssignTime returns the time at which [task.TryAssign] started assigning the
+// task to a worker, or the zero time if no assignment has occurred.
 func (t *task) AssignTime() time.Time {
 	t.mut.RLock()
 	defer t.mut.RUnlock()
@@ -165,28 +164,34 @@ func (t *task) MarkInterrupted() bool {
 	return true
 }
 
-// TryAssign calls doAssign, holding a mutex on the task to prevent concurrent
-// modification to t's state.
+// TryAssign records the assignment time and calls doAssign.
 //
-// If doAssign returns nil, the assign time is recorded and TryAssign returns
-// nil. Otherwise, TryAssign returns the error from doAssign without making any
-// changes.
+// If doAssign returns nil, TryAssign returns nil. Otherwise, TryAssign returns
+// the error from doAssign and clears the assignment time if the task is still
+// in its pre-assignment state.
 //
 // If the task is in a terminal state or has been interrupted, TryAssign
 // returns [errUnassignable] without calling doAssign.
 func (t *task) TryAssign(doAssign func() error) error {
 	t.mut.Lock()
-	defer t.mut.Unlock()
-
 	if t.status.State.Terminal() || t.interrupted {
+		t.mut.Unlock()
 		return errUnassignable
 	}
+	assignedState := t.status.State
+	assignTime := time.Now()
+	t.assignTime = assignTime
+	t.mut.Unlock()
 
 	if err := doAssign(); err != nil {
+		t.mut.Lock()
+		if t.assignTime == assignTime && t.status.State == assignedState {
+			t.assignTime = time.Time{}
+		}
+		t.mut.Unlock()
 		return err
 	}
 
-	t.assignTime = time.Now()
 	return nil
 }
 

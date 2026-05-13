@@ -380,6 +380,70 @@ func TestScheduler_Start(t *testing.T) {
 	})
 }
 
+func TestTask_TryAssign(t *testing.T) {
+	t.Run("Does not hold task mutex while assigning", func(t *testing.T) {
+		schedTask := &task{
+			status: workflow.TaskStatus{State: workflow.TaskStatePending},
+		}
+		started := make(chan struct{})
+		release := make(chan struct{})
+		assignErr := make(chan error, 1)
+		var releaseOnce sync.Once
+		defer releaseOnce.Do(func() { close(release) })
+
+		go func() {
+			assignErr <- schedTask.TryAssign(func() error {
+				close(started)
+				<-release
+				return nil
+			})
+		}()
+
+		require.Eventually(t, func() bool {
+			select {
+			case <-started:
+				return true
+			default:
+				return false
+			}
+		}, time.Second, 10*time.Millisecond)
+
+		var assignTime time.Time
+		assignTimeRead := make(chan time.Time, 1)
+		go func() {
+			assignTimeRead <- schedTask.AssignTime()
+		}()
+		require.Eventually(t, func() bool {
+			select {
+			case assignTime = <-assignTimeRead:
+				return true
+			default:
+				return false
+			}
+		}, time.Second, 10*time.Millisecond)
+		require.False(t, assignTime.IsZero())
+
+		setStateErr := make(chan error, 1)
+		go func() {
+			_, err := schedTask.SetState(newMetrics(), workflow.TaskStatus{State: workflow.TaskStateRunning})
+			setStateErr <- err
+		}()
+
+		var err error
+		require.Eventually(t, func() bool {
+			select {
+			case err = <-setStateErr:
+				return true
+			default:
+				return false
+			}
+		}, time.Second, 10*time.Millisecond)
+		require.NoError(t, err)
+		releaseOnce.Do(func() { close(release) })
+		require.NoError(t, <-assignErr)
+	})
+}
+
 func TestScheduler_Cancel(t *testing.T) {
 	t.Run("Fails with unrecognized task", func(t *testing.T) {
 		sched := newTestScheduler(t)
