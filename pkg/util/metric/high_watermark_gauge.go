@@ -1,18 +1,20 @@
 package metric
 
 import (
+	"sync"
 	"sync/atomic" //lint:ignore faillint we use new atomic types from sync/atomic.
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-// A HighWatermarkGauge is a lock-free Prometheus collector that reports the
+// A HighWatermarkGauge is a concurrent-safe Prometheus collector that reports the
 // maximum value observed in the last 2 minutes. It is updated on Add/Inc;
 // Sub/Dec cannot produce a new maximum.
 type HighWatermarkGauge struct {
 	val, maxVal, lastResetSecs atomic.Int64
 	resetIntervalSecs          int64
+	resetMtx                   sync.Mutex
 	desc                       *prometheus.Desc
 }
 
@@ -56,11 +58,15 @@ func (g *HighWatermarkGauge) Describe(descs chan<- *prometheus.Desc) {
 // Collect implements [prometheus.Collector]. It reports the peak observed
 // in the last 2 minutes.
 func (g *HighWatermarkGauge) Collect(metrics chan<- prometheus.Metric) {
+	g.resetMtx.Lock()
 	g.resetStaleMaxVal()
+	maxVal := g.maxVal.Load()
+	g.resetMtx.Unlock()
+
 	metrics <- prometheus.MustNewConstMetric(
 		g.desc,
 		prometheus.GaugeValue,
-		float64(g.maxVal.Load()),
+		float64(maxVal),
 	)
 }
 
