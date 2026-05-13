@@ -11,11 +11,14 @@ import (
 // datumToMask converts a boolean Datum (either a Bool array or a BoolScalar)
 // into a memory.Bitmap of the given length.
 //
-// For a Bool array, the values bitmap is returned directly. For a BoolScalar,
-// the scalar value is broadcast to fill the entire length.
+// For a Bool array, the values bitmap is returned with nulls cleared. For a
+// BoolScalar, the scalar value is broadcast to fill the entire length.
 func datumToMask(alloc *memory.Allocator, datum columnar.Datum, length int) (memory.Bitmap, error) {
 	switch v := datum.(type) {
 	case *columnar.Bool:
+		if v.Nulls() > 0 {
+			return intersectMasks(alloc, v.Values(), v.Validity()), nil
+		}
 		return v.Values(), nil
 	case *columnar.BoolScalar:
 		mask := memory.NewBitmap(alloc, length)
