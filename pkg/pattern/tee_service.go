@@ -15,7 +15,6 @@ import (
 
 	"github.com/grafana/dskit/instrument"
 	"github.com/grafana/dskit/ring"
-	"github.com/grafana/dskit/services"
 	"github.com/grafana/dskit/user"
 
 	"github.com/grafana/loki/v3/pkg/distributor"
@@ -80,7 +79,7 @@ func NewTeeService(
 
 		bufferedBytesMaxSample: metric_util.NewMaxSampleCollector(
 			"pattern_ingester_tee_buffered_bytes",
-			"The current number of bytes buffered in the tee.",
+			"The maximum number of bytes buffered in the tee since the last scrape.",
 		),
 		ingesterAppends: promauto.With(registerer).NewCounterVec(prometheus.CounterOpts{
 			Name: "pattern_ingester_appends_total",
@@ -172,13 +171,11 @@ func (ts *TeeService) Start(runCtx context.Context) error {
 		}
 	}()
 
-	_ = services.StartAndAwaitRunning(runCtx, ts.bufferedBytesMaxSample)
 	return nil
 }
 
 func (ts *TeeService) WaitUntilDone() {
 	ts.wg.Wait()
-	_ = services.StopAndAwaitTerminated(context.TODO(), ts.bufferedBytesMaxSample)
 }
 
 func (ts *TeeService) flush() {
