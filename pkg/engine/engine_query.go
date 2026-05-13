@@ -208,7 +208,7 @@ func (q *query) Close() {
 		"query_type", q.queryType,
 
 		"submitted_at", q.startTime.Format(time.RFC3339Nano),
-		"completed_at", q.finishTime,
+		"completed_at", q.finishTime.Format(time.RFC3339Nano),
 		"duration_ms", q.finishTime.Sub(q.startTime).Milliseconds(),
 
 		"status", status,
