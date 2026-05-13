@@ -48,12 +48,11 @@ func (c *MaxSampleCollector) Describe(descs chan<- *prometheus.Desc) {
 // Collect implements [prometheus.Collector]. It reports the peak observed
 // since the last scrape and resets the high-water mark to the current value.
 func (c *MaxSampleCollector) Collect(metrics chan<- prometheus.Metric) {
-	reported := c.maxVal.Swap(0)
-	c.updateMaxVal(c.val.Load())
+	defer c.updateMaxVal(c.val.Load())
 	metrics <- prometheus.MustNewConstMetric(
 		c.desc,
 		prometheus.GaugeValue,
-		float64(reported),
+		float64(c.maxVal.Load()),
 	)
 }
 
