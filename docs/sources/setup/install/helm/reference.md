@@ -4063,7 +4063,7 @@ null
     "tolerations": []
   },
   "useExternalLicense": false,
-  "version": "3.6.6"
+  "version": "3.6.11"
 }
 </pre>
 </td>
