@@ -991,10 +991,13 @@ func (s *Scheduler) UnregisterManifest(ctx context.Context, manifest *workflow.M
 		}
 
 		// Inform the owner about the change.
+		registered.RecordTerminalObservations(time.Now())
+		notifyStatus := registered.Status()
+		notifyStatus.Capture = registered.capture
 		n.AddTaskEvent(taskNotification{
 			Handler:   registered.handler,
 			Task:      taskToRemove,
-			NewStatus: registered.Status(),
+			NewStatus: notifyStatus,
 		})
 	}
 

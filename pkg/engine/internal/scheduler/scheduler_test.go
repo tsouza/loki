@@ -15,8 +15,10 @@ import (
 	"go.uber.org/atomic"
 
 	"github.com/grafana/loki/v3/pkg/engine/internal/planner/physical"
+	"github.com/grafana/loki/v3/pkg/engine/internal/scheduler/schedulerstat"
 	"github.com/grafana/loki/v3/pkg/engine/internal/scheduler/wire"
 	"github.com/grafana/loki/v3/pkg/engine/internal/workflow"
+	"github.com/grafana/loki/v3/pkg/xcap"
 )
 
 func TestScheduler_RegisterManifest(t *testing.T) {
@@ -195,6 +197,29 @@ func TestScheduler_UnregisterManifest(t *testing.T) {
 		require.NoError(t, sched.RegisterManifest(t.Context(), manifest), "Scheduler should accept valid manifest")
 		require.NoError(t, sched.UnregisterManifest(t.Context(), manifest), "Scheduler should allow removing manifest")
 		require.Equal(t, workflow.StreamStateClosed, streamState)
+	})
+
+	t.Run("Canceled task notifications include scheduler capture", func(t *testing.T) {
+		var taskStatus workflow.TaskStatus
+		handler := func(_ context.Context, _ *workflow.Task, newStatus workflow.TaskStatus) {
+			taskStatus = newStatus
+		}
+
+		sched := newTestScheduler(t)
+
+		manifest := &workflow.Manifest{
+			Tasks: []*workflow.Task{{
+				ULID: ulid.Make(),
+			}},
+			TaskEventHandler: handler,
+		}
+		require.NoError(t, sched.RegisterManifest(t.Context(), manifest), "Scheduler should accept valid manifest")
+		require.NoError(t, sched.UnregisterManifest(t.Context(), manifest), "Scheduler should allow removing manifest")
+		require.Equal(t, workflow.TaskStateCancelled, taskStatus.State)
+		require.NotNil(t, taskStatus.Capture)
+
+		_, ok := xcap.TryValue[int64](taskStatus.Capture, schedulerstat.TaskTotalDuration)
+		require.True(t, ok, "TaskStatus should include scheduler-side observations")
 	})
 }
 
