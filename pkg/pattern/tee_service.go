@@ -22,7 +22,6 @@ import (
 	"github.com/grafana/loki/v3/pkg/logql/syntax"
 	"github.com/grafana/loki/v3/pkg/runtime"
 	"github.com/grafana/loki/v3/pkg/util/constants"
-	metric_util "github.com/grafana/loki/v3/pkg/util/metric"
 	"github.com/grafana/loki/v3/pkg/util/spanlogger"
 
 	ring_client "github.com/grafana/dskit/ring/client"
@@ -30,7 +29,7 @@ import (
 
 // teeMetrics contains the metrics for [TeeService].
 type teeMetrics struct {
-	bufferedBytesHighWatermark *metric_util.HighWatermarkGauge
+	bufferedBytesHighWatermark prometheus.Summary
 	ingesterAppends            *prometheus.CounterVec
 	ingesterMetricAppends      *prometheus.CounterVec
 	teedStreams                *prometheus.CounterVec
@@ -41,10 +40,12 @@ type teeMetrics struct {
 // newTeeMetrics returns new teeMetrics.
 func newTeeMetrics(reg prometheus.Registerer) *teeMetrics {
 	m := teeMetrics{
-		bufferedBytesHighWatermark: metric_util.NewHighWatermarkGauge(
-			"pattern_ingester_tee_buffered_bytes_high_watermark",
-			"The current number of bytes buffered in the tee.",
-		),
+		bufferedBytesHighWatermark: prometheus.NewSummary(prometheus.SummaryOpts{
+			Name:       "pattern_ingester_tee_buffered_bytes_high_watermark",
+			Help:       "The current number of bytes buffered in the tee.",
+			Objectives: map[float64]float64{1.0: 0.1},
+			MaxAge:     time.Minute,
+		}),
 		ingesterAppends: promauto.With(reg).NewCounterVec(prometheus.CounterOpts{
 			Name: "pattern_ingester_appends_total",
 			Help: "The total number of batch appends sent to pattern ingesters.",
@@ -490,7 +491,7 @@ func (ts *TeeService) tryReserveBufferedBytes(size int) bool {
 	maxBufferedBytes := int64(ts.cfg.TeeConfig.MaxBufferedBytes)
 	if maxBufferedBytes <= 0 {
 		// The limit is disabled, size can be reserved.
-		ts.metrics.bufferedBytesHighWatermark.Add(int64(size))
+		// ts.metrics.bufferedBytesHighWatermark.Add(int64(size))
 		return true
 	}
 	for {
@@ -503,7 +504,7 @@ func (ts *TeeService) tryReserveBufferedBytes(size int) bool {
 		// If we won the CAS, our new size was reserved, and we can return true.
 		// If someone else won the CAS, we must loop and make another attempt.
 		if ts.bufferedBytes.CompareAndSwap(oldVal, newVal) {
-			ts.metrics.bufferedBytesHighWatermark.Add(int64(size))
+			ts.metrics.bufferedBytesHighWatermark.Observe(float64(newVal))
 			return true
 		}
 	}
@@ -514,11 +515,11 @@ func (ts *TeeService) tryReserveBufferedBytes(size int) bool {
 func (ts *TeeService) releaseBufferedBytes(size int) {
 	maxBufferedBytes := ts.cfg.TeeConfig.MaxBufferedBytes
 	if maxBufferedBytes <= 0 {
-		ts.metrics.bufferedBytesHighWatermark.Sub(int64(size))
+		// ts.metrics.bufferedBytesHighWatermark.Sub(int64(size))
 		return
 	}
 	ts.bufferedBytes.Add(-int64(size))
-	ts.metrics.bufferedBytesHighWatermark.Sub(int64(size))
+	ts.metrics.bufferedBytesHighWatermark.Observe(float64(size))
 }
 
 func (ts *TeeService) Register(_ context.Context, _ string, _ []distributor.KeyedStream, _ *distributor.PushTracker) {
